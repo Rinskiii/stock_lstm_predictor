@@ -1,0 +1,32 @@
+name: lstm_trading_cpu
+channels:
+  - pytorch
+  - conda-forge
+  - defaults
+dependencies:
+  - python=3.11
+  # Data
+  - pandas
+  - numpy
+  - scipy
+  - scikit-learn
+  # Visualization
+  - matplotlib
+  - pillow
+  # Jupyter
+  - jupyter
+  - jupyterlab
+  - ipykernel
+  - ipywidgets
+  - tqdm
+  # PyTorch CPU only
+  - pytorch
+  - torchvision
+  - torchaudio
+  - cpuonly
+  - pip
+  - pip:
+    # Finance
+    - yfinance
+    # Utils
+    - rich
