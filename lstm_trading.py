@@ -75,36 +75,35 @@ def plot_close_price(df: pd.DataFrame,
     plt.show()
 
 
-def preprocess_data(df: pd.DataFrame, 
-                    sequence_length: int = 60
-                    ) -> tuple:
+def preprocess_data(df: pd.DataFrame, sequence_length: int = 60) -> tuple:
     """
-    Нормализует цену закрытия и создаёт последовательности для LSTM.
+    Нормализует признаки и создаёт последовательности для LSTM.
 
     Args:
         df: DataFrame с историческими данными.
-        sequence_length: Количество дней на входе модели для предсказания следующего.
+        sequence_length: Количество дней на входе модели.
 
     Returns:
         Кортеж (X, y, scaler) где X — входные последовательности,
         y — целевые значения, scaler — объект для обратной нормализации.
     """
-    # Берём только цену закрытия
-    close_prices = df['Close'].values.reshape(-1, 1)
+    # Вычисляем EMA
+    df['EMA_10'] = df['Close'].ewm(span=10).mean()
+    df['EMA_20'] = df['Close'].ewm(span=20).mean()
+    df['EMA_50'] = df['Close'].ewm(span=50).mean()
 
-    # Нормализуем в диапазон 0-1
+    # Берём 4 признака: цена закрытия + три EMA
+    features = df[['Close', 'EMA_10', 'EMA_20', 'EMA_50']].values
+
+    # Нормализуем все признаки в диапазон 0-1
     scaler = MinMaxScaler()
-    scaled = scaler.fit_transform(close_prices)
+    scaled = scaler.fit_transform(features)
 
-    # Создаем последовательности: 60 дней -> предсказываем 61 день
+    # Создаём последовательности
     X, y = [], []
     for i in range(sequence_length, len(scaled)):
-        # scaled[60 - 60 : 60] -> scaled[0 : 60] -> X[0] = дни [0...59]
-        # scaled[61 - 60 : 60] -> scaled[1 : 60] -> X[1] = дни [1...60]  
-        X.append(scaled[i - sequence_length:i]) 
-        # y[0] = день 60
-        # y[1] = день 61
-        y.append(scaled[i])
+        X.append(scaled[i - sequence_length:i])
+        y.append(scaled[i, 0:1])
 
     return np.array(X), np.array(y), scaler
 
@@ -128,8 +127,8 @@ def split_and_convert(X: np.ndarray,
 
     X_train = torch.tensor(X[:split], dtype=torch.float32)
     X_test = torch.tensor(X[split:], dtype=torch.float32)
-    y_train = torch.tensor(y[:split], dtype=torch.float32)
-    y_test = torch.tensor(y[split:], dtype=torch.float32)
+    y_train = torch.tensor(y[:split], dtype=torch.float32).reshape(-1, 1)
+    y_test = torch.tensor(y[split:], dtype=torch.float32).reshape(-1, 1)
 
     return X_train, X_test, y_train, y_test
 
@@ -145,7 +144,7 @@ class LSTMModel(nn.Module):
     """
 
     def __init__(self, 
-                 input_size: int = 1, 
+                 input_size: int = 4, 
                  hidden_size: int = 64, 
                  num_layers: int = 2
                  ):
@@ -253,9 +252,14 @@ def predict_and_plot(
         X_test = X_test.to(device)
         predictions = model(X_test).cpu().numpy()
 
-    # Обратная нормализация
-    predictions = scaler.inverse_transform(predictions)
-    y_actual = scaler.inverse_transform(y_test.numpy())
+    # Создаём пустой массив из 4 колонок, вставляем предсказание в первую
+    dummy = np.zeros((len(predictions), 4))
+    dummy[:, 0] = predictions[:, 0]
+    predictions = scaler.inverse_transform(dummy)[:, 0]
+
+    dummy_actual = np.zeros((len(y_test), 4))
+    dummy_actual[:, 0] = y_test.numpy()[:, 0]
+    y_actual = scaler.inverse_transform(dummy_actual)[:, 0]
 
     # График
     plt.figure(figsize=(14, 5))
